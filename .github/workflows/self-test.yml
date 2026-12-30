@@ -1,0 +1,42 @@
+name: Self-test ScanHub Action
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  self-test:
+    name: Self-test scan-action
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Run ScanHub Action
+        id: scan
+        uses: ./
+        with:
+          target: .
+          type: auto
+          fail-on: none
+          sarif: "true"
+          sarif-file: scanhub-results.sarif
+          # Default visibility is unlisted (action.yml). No secrets required.
+
+      - name: Verify outputs
+        if: always()
+        env:
+          GRADE: ${{ steps.scan.outputs.grade }}
+          SCORE: ${{ steps.scan.outputs.trust-score }}
+          REPORT: ${{ steps.scan.outputs.report-url }}
+        run: |
+          set -euo pipefail
+          echo "grade=${GRADE}"
+          echo "trust-score=${SCORE}"
+          echo "report-url=${REPORT}"
+          test -n "${REPORT}"
+          test -f scanhub-results.sarif

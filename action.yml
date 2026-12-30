@@ -1,0 +1,97 @@
+name: "ScanHub Security Scan"
+description: "Scan a repository, URL, or MCP target with the public ScanHub CLI — emit grade, trust score, report URL, and optional SARIF for GitHub code scanning."
+author: "ScanHub"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  target:
+    description: "Scan target (URL, owner/repo, local MCP/skill file, or '.' which the CLI maps to $GITHUB_REPOSITORY)."
+    required: false
+    default: "."
+  type:
+    description: "Target type: auto | url | repo | mcp"
+    required: false
+    default: "auto"
+  fail-on:
+    description: "Fail the step when findings meet or exceed this severity: critical | high | medium | low | none"
+    required: false
+    default: "high"
+  sarif:
+    description: "Write a SARIF 2.1.0 file and upload it to GitHub code scanning when true"
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Path for the SARIF output file"
+    required: false
+    default: "scanhub-results.sarif"
+  api-key:
+    description: "Optional ScanHub API key (passed as SCANHUB_API_KEY; never echoed)"
+    required: false
+    default: ""
+  cli-version:
+    description: "Published scanhub npm package version to run via npx"
+    required: false
+    default: "1.0.4"
+  cli-bin:
+    description: "Optional path to a local scanhub CLI entry (node script). When set, skips npx — used for dogfood before npm publish"
+    required: false
+    default: ""
+  visibility:
+    description: "Scan visibility sent to ScanHub via CLI --visibility: public | unlisted | private (default unlisted — not listed in the Trust Registry)"
+    required: false
+    default: "unlisted"
+  fail-on-incomplete:
+    description: "When true (default), CLI exit 3 (upstream incomplete / HTTP 503) fails the step after a warning annotation"
+    required: false
+    default: "true"
+
+outputs:
+  grade:
+    description: "Trust grade from the scan"
+    value: ${{ steps.scan.outputs.grade }}
+  trust-score:
+    description: "Trust score 0–100"
+    value: ${{ steps.scan.outputs.trust-score }}
+  report-url:
+    description: "Report URL (unlisted by default; use visibility=public for Trust Registry listing)"
+    value: ${{ steps.scan.outputs.report-url }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Detect Node.js
+      id: detect-node
+      shell: bash
+      run: bash "${{ github.action_path }}/scripts/detect-node.sh"
+
+    - name: Setup Node.js
+      if: steps.detect-node.outputs.available != 'true'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: "20"
+
+    - name: Run ScanHub scan
+      id: scan
+      shell: bash
+      env:
+        SCANHUB_TARGET: ${{ inputs.target }}
+        SCANHUB_TYPE: ${{ inputs.type }}
+        SCANHUB_FAIL_ON: ${{ inputs.fail-on }}
+        SCANHUB_SARIF: ${{ inputs.sarif }}
+        SCANHUB_SARIF_FILE: ${{ inputs.sarif-file }}
+        SCANHUB_API_KEY: ${{ inputs.api-key }}
+        SCANHUB_CLI_VERSION: ${{ inputs.cli-version }}
+        SCANHUB_CLI_BIN: ${{ inputs.cli-bin }}
+        SCANHUB_VISIBILITY: ${{ inputs.visibility }}
+        SCANHUB_FAIL_ON_INCOMPLETE: ${{ inputs.fail-on-incomplete }}
+      run: bash "${{ github.action_path }}/scripts/run-scan.sh"
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.sarif == 'true' && steps.scan.outputs.sarif-written == 'true' }}
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: scanhub
